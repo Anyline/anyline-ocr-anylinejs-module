@@ -63,6 +63,7 @@ export declare class AnylineJS {
     private timeBeforeImageSend;
     private textBoxReported;
     private fullImage;
+    private readonly viewLayout;
     private log2debug;
     isLoaded: boolean;
     /**
@@ -467,7 +468,16 @@ export declare interface ICutout {
     };
     scanFeedback?: {
         style?: 'rect' | 'contour_rect' | 'contour_point' | 'contour_underline';
+        /**
+         * @deprecated The scan feedback no longer animates. The option stays
+         * accepted, so existing view configs remain valid. If `style` is not set,
+         * any value other than `'none'` still selects `'contour_point'` as the style.
+         */
         animation?: 'none' | 'blink' | 'pulse' | 'kitt' | 'traverse_multi' | 'traverse_single' | 'resize' | 'resize_point' | 'resize_underline';
+        /**
+         * @deprecated Has no effect. The option stays accepted, so existing view
+         * configs remain valid.
+         */
         animationDuration?: number;
         timeout?: number;
         /**
@@ -502,7 +512,6 @@ declare class ImageService {
     private readonly params;
     cameraManager: CameraManager;
     isMirrored: boolean | undefined;
-    private cutoutList;
     private readonly canvas;
     scalingFactor: number;
     scalingFactorCutout: number;
@@ -645,7 +654,10 @@ export declare interface PluginConfig {
      */
     id?: string;
     /**
-     * cancelOnResult - Sets whether or not to continue scanning once a result is found
+     * Stops scanning after a result: the state becomes 'paused', and
+     * resumeScanning() continues. Set false to keep scanning and receive every
+     * result in onResult.
+     * @default true
      */
     cancelOnResult?: boolean;
     /**

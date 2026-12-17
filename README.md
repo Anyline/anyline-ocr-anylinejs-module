@@ -76,7 +76,7 @@ For available presets and configuration options, see the [Getting Started Guide]
 
 By default, the SDK loads assets from Anyline's CDN. To self-host these assets for better performance or to comply with network restrictions:
 
-1. Copy the `anylinejs/` folder to your web server
+1. Copy the `anylinejs/` folder to your web server. Keep `THIRD_PARTY_LICENSES.md` in it: it holds the licenses of the open-source components in these files.
 2. Set the `anylinePath` option to point to the folder location
 
 ```typescript
@@ -125,7 +125,8 @@ Open `https://<your-ip>:8443/` on your phone and accept the self-signed certific
 - **anylinejs/** - Assets for self-hosting
 - **anyline.d.ts** - TypeScript type definitions
 - **anyline.js** - Main SDK library
-- **LICENSE.md** - Third-party license agreements
+- **LICENSE.md** - Anyline license terms
+- **THIRD_PARTY_LICENSES.md** - Licenses of the third-party open-source components in the SDK
 
 ## Resources
 
@@ -137,4 +138,4 @@ Open `https://<your-ip>:8443/` on your phone and accept the self-signed certific
 
 This SDK requires a commercial license from Anyline. [Request a trial license](https://anyline.com/request/contact) to get started.
 
-See [LICENSE.md](LICENSE.md) for third-party license agreements.
+See [LICENSE.md](LICENSE.md) for the Anyline license terms and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for the licenses of the third-party open-source components.
