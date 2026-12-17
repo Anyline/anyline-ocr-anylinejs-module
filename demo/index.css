@@ -310,6 +310,30 @@ fieldset.button-group {
   z-index: 10000;
 }
 
+/* Continuous scanning: result at the bottom, camera stays usable */
+.result-modal--continuous[open] {
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.result-modal--continuous .result-modal-content {
+  max-height: 35%;
+  margin-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  pointer-events: auto;
+}
+
+/* The title is the drag handle (see makeResultBoxDraggable) */
+.result-modal--continuous h2 {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+/* One scroll area for the whole box instead of two nested ones */
+.result-modal--continuous #result-modal-text {
+  max-height: none;
+}
+
 .result-modal-content {
   background-color: rgba(14, 20, 28, 0.96);
   padding: 24px;

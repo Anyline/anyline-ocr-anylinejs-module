@@ -31,6 +31,11 @@ let isFlashOn = false;
 let currentPreset = 'tin';
 let currentState = SDK_STATES.UNINITIALIZED;
 
+// cancelOnResult of the running instance, as merged from the preset
+let cancelOnResult = true;
+// Set when the demo paused scanning to show a result, so only that pause is resumed
+let pausedForResult = false;
+
 // Feature support flags (detected at runtime)
 let supportsRefocus = false;
 let supportsFlash = false;
@@ -410,6 +415,11 @@ async function mountAnylineWebSDK(selectElement) {
   showLoadingState('Initializing SDK...');
 
   try {
+    // Don't carry the previous preset's result over
+    pausedForResult = false;
+    const modal = document.getElementById('result-modal');
+    if (modal.open) modal.close();
+
     // Clean up existing instance before remounting
     // WHY: Proper cleanup prevents memory leaks and ensures clean state
     if (anylineInstance) {
@@ -443,6 +453,8 @@ async function mountAnylineWebSDK(selectElement) {
 
     // Initialize SDK
     anylineInstance = globalThis.anylinejs.init(parameters);
+    // init() writes the config merged with the preset back to parameters
+    cancelOnResult = parameters.config.cancelOnResult !== false;
     updateState(SDK_STATES.INITIALIZED);
 
     // Set up result handler
@@ -476,9 +488,8 @@ async function mountAnylineWebSDK(selectElement) {
  * Builds SDK configuration based on preset.
  */
 function buildSdkConfig(preset) {
-  const baseConfig = {
-    cancelOnResult: false,
-  };
+  // cancelOnResult is not set here, so each preset's own value applies
+  const baseConfig = {};
 
   // Barcode scanning benefits from disabling the consecutive result filter
   // to capture each scan even if the same code is scanned repeatedly
@@ -878,19 +889,49 @@ function displayResult(result) {
   const resultText = document.getElementById('result-modal-text');
   const heading = modal.querySelector('h2');
 
+  // Keep an open error visible; continuous results would replace it at once.
+  // With cancelOnResult the single result replaces it and pauses as usual.
+  if (modal.open && modal.dataset.kind === 'error' && !cancelOnResult) return;
+
   heading.textContent = 'Scan Result';
   heading.style.color = '#333';
   resultText.textContent = JSON.stringify(result, null, 2);
+  modal.dataset.kind = 'result';
+
+  // Without cancelOnResult the scanner keeps running: show the latest
+  // result without blocking the camera, and don't pause
+  const continuous = !cancelOnResult;
+  // The class tracks the open mode (:modal isn't supported before Safari 15.6)
+  const wasContinuous = modal.classList.contains('result-modal--continuous');
+  modal.classList.toggle('result-modal--continuous', continuous);
+  // A dragged position only applies to the continuous box
+  if (!continuous) resetResultBoxPosition(modal);
+
+  // Reopen if the box is open in the other mode
+  if (modal.open && wasContinuous !== continuous) modal.close();
 
   // Use native dialog API
   if (!modal.open) {
-    modal.showModal();
+    if (continuous) modal.show();
+    else modal.showModal();
+  }
+
+  // A longer result can push a dragged box out of the window
+  if (continuous) {
+    const box = modal.querySelector('.result-modal-content');
+    const { x, y } = getBoxOffset(box);
+    moveBoxInView(box, x, y);
   }
 
   // Pause scanning when showing result
   // WHY: Pausing (not stopping) allows quick resume after viewing result
-  if (anylineInstance && getEffectiveState() === SDK_STATES.SCANNING) {
+  if (
+    !continuous &&
+    anylineInstance &&
+    getEffectiveState() === SDK_STATES.SCANNING
+  ) {
     anylineInstance.pauseScanning();
+    pausedForResult = true;
     updateState(SDK_STATES.PAUSED);
   }
 }
@@ -909,6 +950,14 @@ function displayError(errorMessage, title = 'Error') {
   heading.textContent = title;
   heading.style.color = '#d32f2f';
   resultText.textContent = errorMessage;
+  modal.dataset.kind = 'error';
+
+  // Errors always show as a modal, also over a continuous result box
+  if (modal.open && modal.classList.contains('result-modal--continuous')) {
+    modal.close();
+  }
+  modal.classList.remove('result-modal--continuous');
+  resetResultBoxPosition(modal);
 
   // Use native dialog API
   if (!modal.open) {
@@ -927,7 +976,82 @@ async function closeResultModal() {
     modal.close();
   }
 
-  // Resume scanning when closing modal (if we were paused)
+  await resumeAfterResult();
+}
+
+function resetResultBoxPosition(modal) {
+  modal.querySelector('.result-modal-content').style.translate = '';
+}
+
+function getBoxOffset(box) {
+  const [x = 0, y = 0] = (box.style.translate || '0px 0px')
+    .split(' ')
+    .map(parseFloat);
+  return { x, y };
+}
+
+/**
+ * Move the box by (x, y), then pull it back into the window if any edge is
+ * outside. Measured after moving, because the box can change size (text
+ * wrapping, longer results) while it is bottom-aligned.
+ */
+function moveBoxInView(box, x, y) {
+  box.style.translate = `${x}px ${y}px`;
+  const rect = box.getBoundingClientRect();
+  const dx =
+    Math.min(rect.left, 0) + Math.max(rect.right - globalThis.innerWidth, 0);
+  const dy =
+    Math.min(rect.top, 0) + Math.max(rect.bottom - globalThis.innerHeight, 0);
+  if (dx || dy) box.style.translate = `${x - dx}px ${y - dy}px`;
+}
+
+/**
+ * Let the user drag the continuous result box by its title, so it doesn't
+ * cover the part of the camera view they need. Works with mouse and touch.
+ */
+function makeResultBoxDraggable(modal) {
+  const box = modal.querySelector('.result-modal-content');
+  const handle = modal.querySelector('h2');
+
+  handle.addEventListener('pointerdown', (event) => {
+    if (!modal.classList.contains('result-modal--continuous')) return;
+
+    const { x, y } = getBoxOffset(box);
+    const startX = event.clientX - x;
+    const startY = event.clientY - y;
+    handle.setPointerCapture(event.pointerId);
+
+    const move = (e) => {
+      moveBoxInView(box, e.clientX - startX, e.clientY - startY);
+    };
+    const end = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  });
+
+  // Rotating the device or resizing the window can leave the box outside
+  globalThis.addEventListener('resize', () => {
+    if (!modal.open || !modal.classList.contains('result-modal--continuous')) {
+      return;
+    }
+    const { x, y } = getBoxOffset(box);
+    moveBoxInView(box, x, y);
+  });
+}
+
+/**
+ * Resume scanning if the demo paused it to show a result.
+ * WHY: a pause set by the user in the sidebar must stay.
+ */
+async function resumeAfterResult() {
+  if (!pausedForResult) return;
+  pausedForResult = false;
+
   if (anylineInstance && getEffectiveState() === SDK_STATES.PAUSED) {
     try {
       await anylineInstance.resumeScanning();
@@ -1016,18 +1140,11 @@ document.addEventListener('DOMContentLoaded', () => {
   // Set up modal event handlers
   const modal = document.getElementById('result-modal');
   if (modal) {
-    // Native dialog handles ESC key automatically
+    // ESC closes the box only when it's modal (showModal), not in continuous mode
     // Handle close event to resume scanning
-    modal.addEventListener('close', async () => {
-      // Resume scanning when modal is closed (if we were paused)
-      if (anylineInstance && getEffectiveState() === SDK_STATES.PAUSED) {
-        try {
-          await anylineInstance.resumeScanning();
-          updateState(SDK_STATES.SCANNING);
-        } catch (error) {
-          console.warn('[Anyline Demo] Could not resume:', error.message);
-        }
-      }
+    // Skip close events that arrive after the box was reopened
+    modal.addEventListener('close', () => {
+      if (!modal.open) resumeAfterResult();
     });
 
     // Close on backdrop click (click outside dialog content)
@@ -1036,6 +1153,8 @@ document.addEventListener('DOMContentLoaded', () => {
         modal.close();
       }
     });
+
+    makeResultBoxDraggable(modal);
   }
 
   // Start with sidebar open (visible by default on page load)

@@ -1,6 +1,6 @@
 {
   "name": "@anyline/anyline-js",
-  "version": "56.7.0",
+  "version": "57.1.0",
   "description": "Anyline Web SDK",
   "types": "./anyline.d.ts",
   "main": "anyline.js",
@@ -10,11 +10,12 @@
     "anylinejs/",
     "demo/",
     "README.md",
-    "LICENSE.md"
+    "LICENSE.md",
+    "THIRD_PARTY_LICENSES.md"
   ],
   "scripts": {
-    "demo": "npx http-server --port 8080 -o /demo",
-    "demo:network": "npx local-web-server --https --port 8443"
+    "demo": "npx --yes http-server@14.1.1 --port 8080 -o /demo",
+    "demo:network": "npx --yes local-web-server@5.4.2 --https --port 8443"
   },
   "repository": {
     "type": "git",
